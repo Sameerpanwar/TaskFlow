@@ -145,3 +145,18 @@ The current version uses a mock AI service to generate task descriptions and ste
 ## Developer
 
 Developed as a full-stack software engineering project using React.js, Node.js, Express.js, and MongoDB.
+
+
+## Screenshots
+
+### Login Page
+![Login Page](screenshots/login.png)
+
+### Dashboard
+![Dashboard](screenshots/dashboard.png)
+
+### Task Management
+![Tasks](screenshots/tasks.png)
+
+### AI Suggestions
+![AI Suggestions](screenshots/ai-suggestions.png)

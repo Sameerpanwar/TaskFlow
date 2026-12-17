@@ -1,11 +1,13 @@
 
 import React, { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import API_URL from "../services/api";
 
 function Tasks() {
+    const navigate = useNavigate();
+
     const [tasks, setTasks] = useState([]);
 
-    // Task form states
     const [title, setTitle] = useState("");
     const [description, setDescription] = useState("");
     const [priority, setPriority] = useState("Medium");
@@ -13,41 +15,19 @@ function Tasks() {
     const [deadline, setDeadline] = useState("");
     const [category, setCategory] = useState("General");
 
-    // Message and loading states
     const [message, setMessage] = useState("");
-    const [loading, setLoading] = useState(true);
-
-    // Edit state
+    const [loading, setLoading] = useState(false);
     const [editingId, setEditingId] = useState(null);
 
-    // Search, filter and sort states
     const [search, setSearch] = useState("");
     const [filterPriority, setFilterPriority] = useState("All");
     const [filterStatus, setFilterStatus] = useState("All");
     const [sortOrder, setSortOrder] = useState("newest");
 
-    // AI states
     const [aiLoading, setAiLoading] = useState(false);
     const [aiSteps, setAiSteps] = useState([]);
 
     const token = localStorage.getItem("token");
-
-    // Filter and sort tasks
-    const filteredTasks = tasks
-        .filter((task) =>
-            task.title.toLowerCase().includes(search.toLowerCase())
-        )
-        .filter((task) =>
-            filterPriority === "All" || task.priority === filterPriority
-        )
-        .filter((task) =>
-            filterStatus === "All" || task.status === filterStatus
-        )
-        .sort((a, b) => {
-            return sortOrder === "newest"
-                ? new Date(b.createdAt) - new Date(a.createdAt)
-                : new Date(a.createdAt) - new Date(b.createdAt);
-        });
 
     // Fetch all tasks
     const fetchTasks = async () => {
@@ -61,24 +41,25 @@ function Tasks() {
             const data = await response.json();
 
             if (!response.ok) {
-                setMessage(data.message || "Unable to load tasks");
-                return;
+                throw new Error(data.message || "Unable to fetch tasks");
             }
 
             setTasks(Array.isArray(data) ? data : data.tasks || []);
-
         } catch (error) {
-            setMessage("Unable to connect to server");
-        } finally {
-            setLoading(false);
+            setMessage(error.message);
         }
     };
 
     useEffect(() => {
+        if (!token) {
+            navigate("/");
+            return;
+        }
+
         fetchTasks();
     }, []);
 
-    // Reset task form
+    // Reset form
     const resetForm = () => {
         setTitle("");
         setDescription("");
@@ -90,12 +71,20 @@ function Tasks() {
         setAiSteps([]);
     };
 
-    // Create or update task
-    const handleSubmit = async (e) => {
+    // Add or Update Task
+    const handleAddTask = async (e) => {
         e.preventDefault();
 
+        if (!title.trim()) {
+            setMessage("Please enter a task title.");
+            return;
+        }
+
+        setLoading(true);
+        setMessage("");
+
         const taskData = {
-            title,
+            title: title.trim(),
             description,
             priority,
             status,
@@ -104,61 +93,62 @@ function Tasks() {
         };
 
         try {
-            const response = await fetch(
-                editingId
-                    ? `${API_URL}/tasks/${editingId}`
-                    : `${API_URL}/tasks`,
-                {
-                    method: editingId ? "PUT" : "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        Authorization: `Bearer ${token}`
-                    },
-                    body: JSON.stringify(taskData)
-                }
-            );
+            const url = editingId
+                ? `${API_URL}/tasks/${editingId}`
+                : `${API_URL}/tasks`;
+
+            const response = await fetch(url, {
+                method: editingId ? "PUT" : "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify(taskData)
+            });
 
             const data = await response.json();
 
-            if (response.ok) {
-                setMessage(
-                    editingId
-                        ? "Task updated successfully"
-                        : "Task created successfully"
-                );
-
-                resetForm();
-                fetchTasks();
-
-            } else {
-                setMessage(data.message || "Unable to save task");
+            if (!response.ok) {
+                throw new Error(data.message || "Unable to save task");
             }
 
+            setMessage(
+                editingId
+                    ? "Task updated successfully!"
+                    : "Task added successfully!"
+            );
+
+            resetForm();
+            await fetchTasks();
+
         } catch (error) {
-            setMessage("Unable to connect to server");
+            setMessage(error.message);
+        } finally {
+            setLoading(false);
         }
     };
 
-    // Edit task
+    // Edit Task
     const handleEdit = (task) => {
-        setEditingId(task._id);
-        setTitle(task.title);
+        setTitle(task.title || "");
         setDescription(task.description || "");
-        setPriority(task.priority);
-        setStatus(task.status);
+        setPriority(task.priority || "Medium");
+        setStatus(task.status || "Pending");
         setDeadline(
-            task.deadline
-                ? new Date(task.deadline).toISOString().split("T")[0]
-                : ""
+            task.deadline ? task.deadline.substring(0, 10) : ""
         );
         setCategory(task.category || "General");
-        setAiSteps([]);
+        setEditingId(task._id);
+        setMessage("");
 
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        window.scrollTo({
+            top: 0,
+            behavior: "smooth"
+        });
     };
 
-    // Delete task
-    const handleDeleteTask = async (id) => {
+    // Delete Task
+    const handleDelete = async (id) => {
         if (!window.confirm("Are you sure you want to delete this task?")) {
             return;
         }
@@ -171,28 +161,29 @@ function Tasks() {
                 }
             });
 
-            if (response.ok) {
-                setMessage("Task deleted successfully");
-                fetchTasks();
-            } else {
-                setMessage("Unable to delete task");
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || "Unable to delete task");
             }
 
+            setMessage("Task deleted successfully!");
+            await fetchTasks();
+
         } catch (error) {
-            setMessage("Unable to connect to server");
+            setMessage(error.message);
         }
     };
 
-    // Generate AI suggestions
+    // Generate AI Suggestions
     const handleGenerateAI = async () => {
         if (!title.trim()) {
-            setMessage("Enter a task title first");
+            setMessage("Enter a task title first.");
             return;
         }
 
         setAiLoading(true);
         setMessage("");
-        setAiSteps([]);
 
         try {
             const response = await fetch(`${API_URL}/ai/generate`, {
@@ -206,117 +197,174 @@ function Tasks() {
 
             const data = await response.json();
 
-            if (response.ok) {
-                setDescription(data.suggestions.description);
-                setAiSteps(data.suggestions.steps || []);
-                setMessage("Task suggestions generated successfully!");
-            } else {
-                setMessage(data.message || "AI generation failed");
+            if (!response.ok) {
+                throw new Error(data.message || "AI generation failed");
             }
 
+            const suggestions = data.suggestions || data;
+
+            if (suggestions.description) {
+                setDescription(suggestions.description);
+            }
+
+            setAiSteps(suggestions.steps || []);
+            setMessage("AI suggestions generated successfully!");
+
         } catch (error) {
-            setMessage("Unable to connect to AI service");
+            setMessage(error.message);
         } finally {
             setAiLoading(false);
         }
     };
 
+    // Logout
+    const handleLogout = () => {
+        localStorage.removeItem("token");
+        localStorage.removeItem("user");
+        navigate("/");
+    };
+
+    // Search, filter and sort tasks
+    const filteredTasks = tasks
+        .filter((task) =>
+            (task.title || "").toLowerCase().includes(search.toLowerCase())
+        )
+        .filter((task) =>
+            filterPriority === "All" || task.priority === filterPriority
+        )
+        .filter((task) =>
+            filterStatus === "All" || task.status === filterStatus
+        )
+        .sort((a, b) => {
+            const dateA = new Date(a.createdAt || 0);
+            const dateB = new Date(b.createdAt || 0);
+
+            return sortOrder === "newest"
+                ? dateB - dateA
+                : dateA - dateB;
+        });
+
     return (
         <div className="tasks-container">
 
+            {/* Navigation */}
+            <nav className="task-navbar">
+                <h2>TaskFlow</h2>
+
+                <div className="task-nav-links">
+                    <Link to="/dashboard">Dashboard</Link>
+                    <Link to="/tasks">My Tasks</Link>
+                    <button type="button" onClick={handleLogout}>
+                        Logout
+                    </button>
+                </div>
+            </nav>
+
             <h1>My Tasks</h1>
-            <p>Manage your daily activities with TaskFlow.</p>
+            <p>Manage your tasks and improve your productivity.</p>
 
-            {/* Create and Update Task Form */}
-            <form className="task-form" onSubmit={handleSubmit}>
+            {message && (
+                <p className="message">
+                    {message}
+                </p>
+            )}
 
-                <h2>{editingId ? "Update Task" : "Create New Task"}</h2>
+            {/* Task Form */}
+            <form className="task-form" onSubmit={handleAddTask}>
+
+                <h2>{editingId ? "Update Task" : "Add New Task"}</h2>
 
                 <input
                     type="text"
-                    placeholder="Task title"
+                    placeholder="Enter task title"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     required
                 />
 
                 <textarea
-                    placeholder="Task description"
+                    placeholder="Enter task description"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                 />
 
-                <button
-                    type="button"
-                    onClick={handleGenerateAI}
-                    disabled={aiLoading}
-                >
-                    {aiLoading ? "Generating..." : "Generate with AI"}
-                </button>
+                <div className="form-row">
+                    <select
+                        value={priority}
+                        onChange={(e) => setPriority(e.target.value)}
+                    >
+                        <option value="Low">Low Priority</option>
+                        <option value="Medium">Medium Priority</option>
+                        <option value="High">High Priority</option>
+                    </select>
 
-                <select
-                    value={priority}
-                    onChange={(e) => setPriority(e.target.value)}
-                >
-                    <option>Low</option>
-                    <option>Medium</option>
-                    <option>High</option>
-                </select>
+                    <select
+                        value={status}
+                        onChange={(e) => setStatus(e.target.value)}
+                    >
+                        <option value="Pending">Pending</option>
+                        <option value="In Progress">In Progress</option>
+                        <option value="Completed">Completed</option>
+                    </select>
+                </div>
 
-                <select
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value)}
-                >
-                    <option>Pending</option>
-                    <option>In Progress</option>
-                    <option>Completed</option>
-                </select>
+                <div className="form-row">
+                    <input
+                        type="text"
+                        placeholder="Category"
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value)}
+                    />
 
-                <input
-                    type="date"
-                    value={deadline}
-                    onChange={(e) => setDeadline(e.target.value)}
-                />
+                    <input
+                        type="date"
+                        value={deadline}
+                        onChange={(e) => setDeadline(e.target.value)}
+                    />
+                </div>
 
-                <input
-                    type="text"
-                    placeholder="Category"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                />
-
-                <button type="submit">
-                    {editingId ? "Update Task" : "Add Task"}
-                </button>
-
-                {editingId && (
-                    <button type="button" onClick={resetForm}>
-                        Cancel Edit
+                <div className="form-buttons">
+                    <button
+                        type="button"
+                        onClick={handleGenerateAI}
+                        disabled={aiLoading}
+                    >
+                        {aiLoading ? "Generating..." : "Generate with AI"}
                     </button>
+
+                    <button type="submit" disabled={loading}>
+                        {loading
+                            ? "Saving..."
+                            : editingId
+                                ? "Update Task"
+                                : "Add Task"}
+                    </button>
+
+                    {editingId && (
+                        <button type="button" onClick={resetForm}>
+                            Cancel
+                        </button>
+                    )}
+                </div>
+
+                {aiSteps.length > 0 && (
+                    <div className="ai-suggestions">
+                        <h3>AI Suggested Steps</h3>
+                        <ul>
+                            {aiSteps.map((step, index) => (
+                                <li key={index}>
+                                    {typeof step === "string"
+                                        ? step
+                                        : step.title || JSON.stringify(step)}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
                 )}
 
             </form>
 
-            {/* Messages */}
-            {message && <p>{message}</p>}
-
-            {/* AI Suggestions */}
-            {aiSteps.length > 0 && (
-                <div className="ai-suggestions">
-                    <h3>AI-Generated Action Steps</h3>
-
-                    <ul>
-                        {aiSteps.map((step, index) => (
-                            <li key={index}>{step}</li>
-                        ))}
-                    </ul>
-                </div>
-            )}
-
-            {/* Task List */}
-            <h2>My Task List</h2>
-
-            {/* Search, Filter and Sort */}
+            {/* Search and Filters */}
             <div className="task-filters">
 
                 <input
@@ -331,9 +379,9 @@ function Tasks() {
                     onChange={(e) => setFilterPriority(e.target.value)}
                 >
                     <option value="All">All Priorities</option>
-                    <option value="Low">Low</option>
-                    <option value="Medium">Medium</option>
                     <option value="High">High</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Low">Low</option>
                 </select>
 
                 <select
@@ -356,48 +404,61 @@ function Tasks() {
 
             </div>
 
-            {loading ? (
-                <p>Loading tasks...</p>
-            ) : filteredTasks.length === 0 ? (
-                <p>No matching tasks found.</p>
-            ) : (
-                <div className="task-list">
+            {/* Task List */}
+            <div className="task-list">
 
-                    {filteredTasks.map((task) => (
+                <h2>All Tasks ({filteredTasks.length})</h2>
+
+                {filteredTasks.length === 0 ? (
+                    <p>No tasks found. Add your first task!</p>
+                ) : (
+                    filteredTasks.map((task) => (
                         <div className="task-card" key={task._id}>
 
                             <h3>{task.title}</h3>
 
                             <p>{task.description}</p>
-                            <p>Priority: {task.priority}</p>
-                            <p>Status: {task.status}</p>
-                            <p>Category: {task.category}</p>
 
                             <p>
-                                Deadline: {task.deadline
-                                    ? new Date(task.deadline).toLocaleDateString()
-                                    : "Not set"}
+                                <strong>Priority:</strong> {task.priority}
                             </p>
 
-                            <button
-                                type="button"
-                                onClick={() => handleEdit(task)}
-                            >
-                                Edit
-                            </button>
+                            <p>
+                                <strong>Status:</strong> {task.status}
+                            </p>
 
-                            <button
-                                type="button"
-                                onClick={() => handleDeleteTask(task._id)}
-                            >
-                                Delete
-                            </button>
+                            <p>
+                                <strong>Category:</strong> {task.category}
+                            </p>
+
+                            {task.deadline && (
+                                <p>
+                                    <strong>Deadline:</strong>{" "}
+                                    {new Date(task.deadline).toLocaleDateString()}
+                                </p>
+                            )}
+
+                            <div className="task-actions">
+                                <button
+                                    type="button"
+                                    onClick={() => handleEdit(task)}
+                                >
+                                    Edit
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => handleDelete(task._id)}
+                                >
+                                    Delete
+                                </button>
+                            </div>
 
                         </div>
-                    ))}
+                    ))
+                )}
 
-                </div>
-            )}
+            </div>
 
         </div>
     );
